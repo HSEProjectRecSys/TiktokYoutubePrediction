@@ -114,6 +114,16 @@ def test_delete_history_requires_jwt_and_succeeds_with_token(client: TestClient)
     assert response.json()["deleted_count"] == 1
 
 
+def test_token_rejects_invalid_credentials(client: TestClient) -> None:
+    response = client.post(
+        "/token",
+        json={"username": "tester", "password": "wrong-password"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"
+
+
 def test_delete_history_rejects_expired_jwt(client: TestClient) -> None:
     settings = get_settings()
     assert settings.jwt_secret is not None

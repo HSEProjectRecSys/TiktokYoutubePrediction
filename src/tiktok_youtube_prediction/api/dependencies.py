@@ -5,9 +5,9 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from tiktok_youtube_prediction.core.config import Settings, get_settings
-from tiktok_youtube_prediction.core.security import decode_access_token
 from tiktok_youtube_prediction.db.repository import PredictionRepository
 from tiktok_youtube_prediction.db.session import get_db
+from tiktok_youtube_prediction.services.auth import AuthService
 from tiktok_youtube_prediction.services.history import PredictionHistoryService
 from tiktok_youtube_prediction.services.prediction import PredictionService
 from tiktok_youtube_prediction.services.predictor import Predictor, load_predictor
@@ -26,6 +26,12 @@ def get_history_service(
     repository: Annotated[PredictionRepository, Depends(get_prediction_repository)],
 ) -> PredictionHistoryService:
     return PredictionHistoryService(repository)
+
+
+def get_auth_service(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthService:
+    return AuthService(settings)
 
 
 def get_predictor(settings: Annotated[Settings, Depends(get_settings)]) -> Predictor:
@@ -54,7 +60,7 @@ def require_current_user(
     credentials: Annotated[
         HTTPAuthorizationCredentials | None, Depends(bearer_scheme)
     ],
-    settings: Annotated[Settings, Depends(get_settings)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> str:
     if credentials is None:
         raise HTTPException(
@@ -63,7 +69,7 @@ def require_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
     try:
-        username = decode_access_token(credentials.credentials, settings)
+        username = auth_service.get_username(credentials.credentials)
     except RuntimeError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

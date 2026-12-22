@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from tiktok_youtube_prediction.api.dependencies import (
+    get_auth_service,
     get_history_service,
     get_prediction_repository,
     get_prediction_service,
@@ -21,8 +22,8 @@ from tiktok_youtube_prediction.api.schemas import (
     TokenResponse,
 )
 from tiktok_youtube_prediction.core.config import Settings, get_settings
-from tiktok_youtube_prediction.core.security import issue_access_token, verify_credentials
 from tiktok_youtube_prediction.db.repository import PredictionRepository
+from tiktok_youtube_prediction.services.auth import AuthService
 from tiktok_youtube_prediction.services.history import PredictionHistoryService
 from tiktok_youtube_prediction.services.prediction import PredictionService
 from tiktok_youtube_prediction.services.predictor import (
@@ -75,30 +76,24 @@ def health(
 )
 def create_token(
     body: TokenRequest,
-    settings: Annotated[Settings, Depends(get_settings)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> TokenResponse:
     try:
-        valid_credentials = verify_credentials(
-            body.username, body.password.get_secret_value(), settings
+        token = auth_service.authenticate(
+            body.username,
+            body.password.get_secret_value(),
         )
     except RuntimeError as error:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Token service is not configured",
         ) from error
-    if not valid_credentials:
+    if token is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    try:
-        token = issue_access_token(body.username, settings)
-    except RuntimeError as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Token service is not configured",
-        ) from error
     return TokenResponse(access_token=token)
 
 
