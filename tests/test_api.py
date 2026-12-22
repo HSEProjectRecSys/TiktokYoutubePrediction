@@ -1,4 +1,10 @@
+from datetime import UTC, datetime, timedelta
+
+import jwt
+import pytest
 from fastapi.testclient import TestClient
+
+from tiktok_youtube_prediction.core.config import get_settings
 
 
 def prediction_payload() -> dict[str, object]:
@@ -47,6 +53,30 @@ def test_forward_validation_returns_422(client: TestClient) -> None:
     assert response.status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("duration_ms", "not-a-number"),
+        ("hour_utc", 24),
+        ("hashtag_count", -1),
+        ("unexpected_feature", 1),
+    ],
+)
+def test_forward_rejects_invalid_feature_types_and_ranges(
+    client: TestClient,
+    field: str,
+    value: object,
+) -> None:
+    payload = prediction_payload()
+    tabular = payload["tabular"]
+    assert isinstance(tabular, dict)
+    tabular[field] = value
+
+    response = client.post("/forward", json=payload)
+
+    assert response.status_code == 422
+
+
 def test_openapi_documents_bearer_protection(client: TestClient) -> None:
     schema = client.get("/openapi.json").json()
 
@@ -59,6 +89,7 @@ def test_forward_persists_prediction_and_reports_stats(client: TestClient) -> No
 
     assert response.status_code == 200
     assert response.json()["predicted_views"] == 12_345.0
+    assert response.json()["latency_ms"] > 0
     assert client.get("/history?offset=0&limit=1").json()["total"] == 1
     stats = client.get("/stats").json()
     assert stats["total_calls"] == 1
@@ -81,3 +112,24 @@ def test_delete_history_requires_jwt_and_succeeds_with_token(client: TestClient)
 
     assert response.status_code == 200
     assert response.json()["deleted_count"] == 1
+
+
+def test_delete_history_rejects_expired_jwt(client: TestClient) -> None:
+    settings = get_settings()
+    assert settings.jwt_secret is not None
+    expired_token = jwt.encode(
+        {
+            "sub": "tester",
+            "exp": datetime.now(UTC) - timedelta(seconds=1),
+        },
+        settings.jwt_secret.get_secret_value(),
+        algorithm="HS256",
+    )
+
+    response = client.delete(
+        "/history",
+        headers={"Authorization": f"Bearer {expired_token}"},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["www-authenticate"] == "Bearer"

@@ -71,6 +71,16 @@ class PredictionRepository:
         )
         return total_calls, latencies
 
+    def update_latency(
+        self,
+        record: PredictionRecord,
+        latency_ms: float,
+    ) -> PredictionRecord:
+        record.latency_ms = latency_ms
+        self.session.commit()
+        self.session.refresh(record)
+        return record
+
     def delete_all(self) -> int:
         deleted_count = self.session.query(PredictionRecord).delete(
             synchronize_session=False

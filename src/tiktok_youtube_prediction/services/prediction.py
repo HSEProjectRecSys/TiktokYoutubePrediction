@@ -22,14 +22,15 @@ class PredictionService:
     ) -> PredictionRecord:
         started_at = perf_counter()
         predicted_views = self.predictor.predict(tabular, text)
-        latency_ms = (perf_counter() - started_at) * 1000
         features = {
             "tabular": tabular.model_dump(mode="json"),
             "text": text.model_dump(mode="json"),
         }
-        return self.repository.create(
+        record = self.repository.create(
             model_version=MODEL_VERSION,
             predicted_views=predicted_views,
-            latency_ms=latency_ms,
+            latency_ms=0.0,
             features=features,
         )
+        latency_ms = (perf_counter() - started_at) * 1000
+        return self.repository.update_latency(record, latency_ms)
