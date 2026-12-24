@@ -512,17 +512,69 @@ Video
 
 ## Checkpoint 4 — ML-сервис
 
-**Ориентировочный дедлайн: 15 декабря 2026**
+FastAPI-сервис прогнозирует накопленные просмотры TikTok-видео (`play_count`) с помощью LightGBM + TF-IDF. Модель обучается отдельно от API и сохраняется в `artifacts/lightgbm_tfidf.joblib`. Версия scikit-learn закреплена на `1.8.0`, как при сериализации артефакта; при обновлении этой зависимости модель нужно переобучить.
 
-Реализовать сервис на FastAPI:
+### Локальный запуск
 
-* приём тех же признаков, на которых обучена модель Checkpoint 3;
-* preprocessing;
-* загрузка модели;
-* inference;
-* возврат результата;
-* тестирование;
-* документация API.
+Из корня репозитория установите зависимости и создайте файл настроек:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+cp .env.example .env
+```
+
+В `.env` замените `JWT_SECRET`, `API_USERNAME`, `API_PASSWORD` и `POSTGRES_PASSWORD` на свои значения. Для локального запуска используется SQLite из `DATABASE_URL` в шаблоне.
+
+Обучите модель на данных из `data/`, примените миграцию и запустите API:
+
+```bash
+python -m tiktok_youtube_prediction.training
+alembic upgrade head
+uvicorn tiktok_youtube_prediction.main:app --reload
+```
+
+Откройте Swagger UI: <http://localhost:8000/docs>. Основные маршруты: `GET /info`, `GET /health`, `POST /forward`, `GET /history`, `GET /stats`, `POST /token` и защищённый `DELETE /history`.
+
+Пример запроса на прогноз:
+
+```bash
+curl -X POST http://localhost:8000/forward \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "tabular": {
+      "duration_ms": 8434, "fps": 30, "is_ad": false,
+      "is_ai_generated": false, "has_description": true,
+      "has_hashtags": true, "has_sticker_text": true,
+      "width": 1080, "height": 1920, "desc_language": "en",
+      "sticker_language": "en", "region": "US", "author_region": "US",
+      "original_audio_language": "en", "hour_utc": 5, "day_of_week": 2,
+      "description_length": 50, "hashtag_count": 3,
+      "sticker_text_length": 20, "transcript_length": 30
+    },
+    "text": {
+      "description_text": "A test video #example",
+      "sticker_text": "Test",
+      "transcript": "Example transcript"
+    }
+  }'
+```
+
+Для очистки истории получите JWT через `POST /token` с учётными данными из `.env`, затем вызовите `DELETE /history` с заголовком `Authorization: Bearer <token>`.
+
+### Запуск в Docker
+
+Подготовьте локальное окружение и `.env` по инструкциям выше. Обучите модель до сборки образа: `Dockerfile` копирует `artifacts/lightgbm_tfidf.joblib` внутрь образа, поэтому после переобучения образ нужно пересобрать. Затем запустите приложение вместе с PostgreSQL:
+
+```bash
+python -m tiktok_youtube_prediction.training
+docker compose up --build
+```
+
+API будет доступно на <http://localhost:8000>, документация — на <http://localhost:8000/docs>. Чтобы остановить контейнеры, нажмите `Ctrl+C`; для остановки в фоне используйте `docker compose down`.
+
+Проверки: `pytest tests`, `ruff check src tests alembic`, `mypy src`.
 
 ---
 
@@ -635,7 +687,7 @@ Video
 | План проекта               | 🟢 Зафиксирован   |
 | EDA                        | 🟢 Зафиксирован   |
 | Первые ML-модели           | 🟢 Первые сравнения готовы |
-| ML-сервис                  | ⚪ Запланировано  |
+| ML-сервис                 | 🟡 В процессе     |
 | Улучшение моделей          | ⚪ Запланировано  |
 | Нейронные сети             | ⚪ Запланировано  |
 | MLflow                     | ⚪ Запланировано  |
